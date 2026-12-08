@@ -11,8 +11,8 @@ import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded';
 interface JobResult {
   id: string;
   title: string;
-   // company: string; will add back
-  // location: string; will add back
+  company: string;
+  location: string;
   summary: string;
   link: string;
   score: number;
@@ -199,10 +199,10 @@ export default function InternshipScoutPage() {
                   <Chip label={`${job.score}% Match`} color={job.score >= 85 ? 'success' : job.score >= 70 ? 'primary' : 'default'} size="small" sx={{ fontWeight: 'bold' }} />
                 </Box>
 
-                {/* <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1.5, fontweight: 500 }}>
+                { <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1.5, fontWeight: 500 }}>
                   {job.company} • {job.location}
                 </Typography>
-                */}
+                }
 
                 <Divider sx={{ my: 1.5 }} />
 

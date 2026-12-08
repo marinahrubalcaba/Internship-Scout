@@ -37,6 +37,7 @@ def generate_jobs(major, interests):
         "Generate a list of internship job titles based on the student's major and interests.\n"
         "Output the job titles in raw JSON ONLY."
         "Use ONLY the format: [\"job title 1\", \"job title 2\", \"job title 3\"]"
+        "Use short, common internship titles suitable for a job search. Avoid combining every interest into each title or adding descriptive subtitles.\n"
     )
 
     user_prompt = (
@@ -74,17 +75,24 @@ def fetch_internships(job_titles):
                     "q": job_title,
                     "api_key": serpapi_key,
                 },
-                timeout=30,
+                timeout=60,
             )
-        except requests.RequestException:
-            raise RuntimeError("Could not connect to SerpAPI.") from None
+        except requests.RequestException as e:
+            raise RuntimeError(
+                f"SerpAPI request failed: {type(e).__name__}"
+            )from None
 
         if response.status_code != 200:
             raise RuntimeError(
                 f"SerpAPI search failed with status {response.status_code}."
             )
 
-        for job in response.json().get("jobs_results", []):
+        search_data = response.json()
+        print("SEARCH TERM:", job_title)
+        print("SERPAPI ERROR:", search_data.get("error"))
+        print("JOBS RETURNED:", len(search_data.get("jobs_results", [])))
+
+        for job in search_data.get("jobs_results", []):
             apply_options = job.get("apply_options") or []
             link = apply_options[0].get("link") if apply_options else None
 
@@ -97,6 +105,8 @@ def fetch_internships(job_titles):
             internships.append({
                 "id": len(internships) + 1,
                 "title": job.get("title", ""),
+                "company": job.get("company_name", ""),
+                "location": job.get("location", ""),
                 "description": job.get("description", ""),
                 "link": link,
             })
@@ -110,9 +120,13 @@ def rank_internships(job_posts, major, interests):
     system_prompt = (
         "You are an internship scout ranking internships for a student.\n"
         "Your task is to rank internships based on their relevance to the student's major and interests.\n"
+        "Prioritize internships and supervised student placements. Score regular professional jobs that require completed qualifications or licensure below 50, even when their field matches the student's major.\n"
         "Score each internship from 0 to 100 based on how well it aligns with the student's major and interests.\n"
+        "Prioritize the role's actual duties and required fields of study over the company's industry or service.\n"
+        "Use 80-100 for strong direct matches, 50-79 for partially relevant roles, and 0-49 for weak unrelated matches.\n"
+        "If the role explicitly requires a different field of study, score it below 50 even if the company relates to an interest.\n"
         "Provide a professional, yet straightforward, summary of the role based on the job description\n"
-        "Provide a detailed, personalized explanation of specifically how this role aligns with the student's major and interests. Keep it limited to 1-2 sentences. Avoid generalizing.\n"
+        "Explain the actual fit in 1-2 specific sentences, including any mismatch in duties or required field of study. Do not force a positive connection or invent qualifications the student has not provided.\n"
         "Output the rankings in raw JSON ONLY. No additional text. The format is:\n"
         "[\n"
         "  {\"id\": 1, \"score\": 85,\"summary\": \"up to max 150 words overview...\", \"explanation\": \"relevant to major and interests because the day to day duties align with...\"}\n"
@@ -163,21 +177,29 @@ def internship_scout():
 
     try:
 
-        # generate intership job titles to search for based on the user's major and interests
+        # generate internship job titles to search for based on the user's major and interests
         internship_titles = generate_jobs(major, interests)
 
         # fetch the internships from SERP API based on the generated job titles
         internship_listings = fetch_internships(internship_titles)
 
         # rank the generated internships
+        print("\nTOP FIVE BEFORE RANKING:")
+        for job in internship_listings[:5]:
+            print(job.get("title"))
+
         ranked_results = rank_internships(internship_listings, major, interests)
 
+        print("\nTOP FIVE AFTER RANKING:")
+        for job in ranked_results[:5]:
+            print(job.get("title"))
         return jsonify({
             "search_terms" : {"job_titles": internship_titles}, 
             "results" : ranked_results
         })
     
     except Exception as e:
+        print("SEARCH ERROR:", str(e))
         return jsonify({"error": str(e)}), 500
 
 
