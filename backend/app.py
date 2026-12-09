@@ -5,6 +5,8 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from flask import Flask, request, jsonify
 from flask_cors import CORS
+import re
+import time
 
 # load api keys from .env 
 load_dotenv()
@@ -17,18 +19,23 @@ CORS(app)
 api_key = os.environ.get("NRP_API_KEY", "")
 client = OpenAI(
     api_key=api_key,
-    base_url="https://ellm.nrp-nautilus.io/v1"
+    base_url="https://ellm.nrp-nautilus.io/v1",
+    timeout=30.0
 )
-nrp_model = "qwen3"
+title_model = "qwen3-small"
+rank_model = "qwen3-small" # if ranking is too slow switch to "qwen3-mini" or "deepseek-v4-flash" or "gpt-oss"
 
 #function to clean the raw JSON input
 def clean_json(raw_json):
-    raw_json = (raw_json or "").strip()
-    if raw_json.startswith("```"):
-        raw_json = raw_json.strip("`")
-        if raw_json.startswith("json"):
-            raw_json = raw_json[4:].strip()
-    return json.loads(raw_json)
+    text = (raw_json or "").strip()
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text).strip()
+    return json.loads(text)
+
+max_jobs = 10
+max_description_length = 300
 
 #first prompt to generate 3 internship job titles based on the user's major and interests
 def generate_jobs(major, interests):
@@ -46,7 +53,7 @@ def generate_jobs(major, interests):
     )
 
     response = client.chat.completions.create(
-        model=nrp_model,
+        model=title_model,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
@@ -123,29 +130,41 @@ def fetch_internships(job_titles, location=""):
 
 # second prompt to rank the generated internships based on the user's major and interests
 def rank_internships(job_posts, major, interests):
+    if not job_posts:
+        return []
+
     system_prompt = (
         "You are an internship scout ranking internships for a student.\n"
-        "Your task is to rank internships based on their relevance to the student's major and interests.\n"
-        "Prioritize internships and supervised student placements. Score regular professional jobs that require completed qualifications or licensure below 50, even when their field matches the student's major.\n"
         "Score each internship from 0 to 100 based on how well it aligns with the student's major and interests.\n"
         "Prioritize the role's actual duties and required fields of study over the company's industry or service.\n"
         "Use 80-100 for strong direct matches, 50-79 for partially relevant roles, and 0-49 for weak unrelated matches.\n"
         "If the role explicitly requires a different field of study, score it below 50 even if the company relates to an interest.\n"
-        "Provide a professional, yet straightforward, summary of the role based on the job description\n"
-        "Explain the actual fit in 1-2 specific sentences, including any mismatch in duties or required field of study. Do not force a positive connection or invent qualifications the student has not provided.\n"
+        "Provide a professional, yet straightforward, summary of the role based on the job description in max 50 words.\n"
+        "Explain the actual fit in 1 specific sentence, including any mismatch in duties or required field of study. Do not force a positive connection or invent qualifications the student has not provided.\n"
         "Output the rankings in raw JSON ONLY. No additional text. The format is:\n"
         "[\n"
-        "  {\"id\": 1, \"score\": 85,\"summary\": \"up to max 150 words overview...\", \"explanation\": \"relevant to major and interests because the day to day duties align with...\"}\n"
+        "  {\"id\": 1, \"score\": 85,\"summary\": \"up to max 100 words overview...\", \"explanation\": \"relevant to major and interests because the day to day duties align with...\"}\n"
         "]"
     )
 
+    candidates = job_posts[:max_jobs]
+    compact_candidates = [
+        {
+            "id": job.get("id"),
+            "title": job.get("title"),
+            "company": job.get("company"),
+            "location": job.get("location"),
+            "description": (job.get("description") or "")[:max_description_length]
+        }
+        for job in candidates
+    ]
     user_prompt = (
         f"Student majoring in {major} with interests in {', '.join(interests)}."
-        f"Rank the following internships based on their relevance to the student's major and interests: {json.dumps(job_posts)}"
+        f"Rank the following internships based on their relevance to the student's major and interests: {json.dumps(compact_candidates)}"
     )
 
     response = client.chat.completions.create(
-        model=nrp_model,
+        model=rank_model,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
@@ -156,25 +175,21 @@ def rank_internships(job_posts, major, interests):
 
     # attach the rankings to the original job posts
     rankings_map = {str(item.get("id")): item for item in rankings}
-    for job in job_posts:
+    for job in candidates:
         matched = rankings_map.get(str(job.get("id")), {})
         job["score"] = int(matched.get("score", 0))
         job["summary"] = matched.get("summary", "No job summary available.")
-
         if matched.get("summary"):
-            job["description"] = matched.get("summary")
-
+            job["description"] = matched.get("summary", "No job summary available.")
         job["explanation"] = matched.get("explanation", "Good match based on your major and interests.")
 
-    job_posts.sort(key=lambda x: x.get("score", 0), reverse=True)
-    return job_posts
-
-## INSERT SORTING FUNCTION AND ATTATCH RANKINGS TO INTERNSHIP LISTINGS
+    candidates.sort(key=lambda x: x.get("score", 0), reverse=True)
+    return candidates
 
 # flask endpoint to handle the POST request from the frontend
 @app.route("/InternshipScout", methods=["POST"])
 def internship_scout():
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     major = data.get("major")
     interests = data.get("interests", [])
     location = (data.get("location") or "").strip()
@@ -183,12 +198,17 @@ def internship_scout():
         return jsonify({"error": "Major and interests are required."}), 400
 
     try:
-
+       
         # generate internship job titles to search for based on the user's major and interests
+        t0 = time.perf_counter()
         internship_titles = generate_jobs(major, interests)
-
+        t1 = time.perf_counter()
+        print(f"TIMING generate_jobs: {t1 - t0:.2f}s")
+       
         # fetch the internships from SERP API based on the generated job titles
         internship_listings = fetch_internships(internship_titles, location)
+        t2 = time.perf_counter()
+        print(f"TIMING fetch_internships: {t2 - t1:.2f}s (total unique: {len(internship_listings)})")
 
         # rank the generated internships
         print("\nTOP FIVE BEFORE RANKING:")
@@ -196,6 +216,8 @@ def internship_scout():
             print(job.get("title"))
 
         ranked_results = rank_internships(internship_listings, major, interests)
+        t3 = time.perf_counter()
+        print(f"TIMING rank_internships: {t3 - t2:.2f}s")
 
         print("\nTOP FIVE AFTER RANKING:")
         for job in ranked_results[:5]:
