@@ -29,6 +29,7 @@ export default function InternshipScoutPage() {
   const [results, setResults] = useState<JobResult[]>([]);
   const [targetRoles, setTargetRoles] = useState<string[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // function for verifying and adding user interests to the list
   const handleAddInterest = () => {
@@ -68,6 +69,7 @@ export default function InternshipScoutPage() {
   // function to handle form submission
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return; // prevent multiple submissions
 
     // include internships that are in the input field even if they didnt click add to list
     let finalInterests = [...interests];
@@ -94,7 +96,16 @@ export default function InternshipScoutPage() {
       });
 
       if (!response.ok) {
-        throw new Error(`Error: ${response.statusText}`);
+        let detail = response.statusText || `HTTP ${response.status}`;
+        try {
+          const errData = await response.json();
+          if (errData?.error) {
+            detail = errData.error;
+          }
+        } catch {
+          // Ignore non-JSON error responses
+        }
+        throw new Error(detail);
       }
 
       const data = await response.json();
@@ -102,6 +113,8 @@ export default function InternshipScoutPage() {
       setResults(data.results || []);
       setTargetRoles(data.search_terms?.job_titles || []);
     } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred.';
+      setErrorMessage(errorMessage);
       console.error('Error fetching internships:', error);
     } finally {
       setLoading(false);
@@ -130,7 +143,7 @@ export default function InternshipScoutPage() {
             <TextField label="What's your major?" placeholder="ex: Computer Science, Data Science" value={major} onChange={(e) => setMajor(e.target.value)} helperText="*This field is required." required fullWidth />
                         <TextField
               label="Where do you want to search? (optional)"
-              placeholder="ex: Fullerton, CA"
+              placeholder="ex: Fullerton, California, United States"
               value={searchLocation}
               onChange={(e) => setSearchLocation(e.target.value)}
               fullWidth
