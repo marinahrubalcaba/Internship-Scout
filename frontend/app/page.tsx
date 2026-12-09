@@ -22,6 +22,7 @@ interface JobResult {
 export default function InternshipScoutPage() {
   // state variables to manage user input, loading state, and results
   const [major, setMajor] = useState('');
+  const [searchLocation, setSearchLocation] = useState('');
   const [interestInput, setInterestInput] = useState('');
   const [interests, setInterests] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -55,6 +56,7 @@ export default function InternshipScoutPage() {
   // function to reset form and clear all user input and results
   const handleReset = () => {
     setMajor('');
+    setSearchLocation('');
     setInterestInput('');
     setInterests([]);
     setResults([]);
@@ -88,7 +90,7 @@ export default function InternshipScoutPage() {
       const response = await fetch('http://127.0.0.1:8000/InternshipScout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ major, interests: finalInterests }),
+        body: JSON.stringify({ major, interests: finalInterests , location:searchLocation.trim(),}),
       });
 
       if (!response.ok) {
@@ -126,6 +128,13 @@ export default function InternshipScoutPage() {
         <Paper elevation={0} sx={{ p: { xs: 3, sm: 4 }, mb: 4, borderRadius: 3, bgcolor: 'rgba(255, 255, 255, 0.9)', backdropFilter: 'blur(8px)', border: '1px solid #dce4ec', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)' }}>
           <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             <TextField label="What's your major?" placeholder="ex: Computer Science, Data Science" value={major} onChange={(e) => setMajor(e.target.value)} helperText="*This field is required." required fullWidth />
+                        <TextField
+              label="Where do you want to search? (optional)"
+              placeholder="ex: Fullerton, CA"
+              value={searchLocation}
+              onChange={(e) => setSearchLocation(e.target.value)}
+              fullWidth
+            />
             <Box>
               <Box sx={{ display: 'flex', gap: 1.5 }}>
                 <TextField label={interests.length >= 3 ? 'Max 3 interests added' : `Add an interest (max 3 interests)`}
@@ -156,7 +165,7 @@ export default function InternshipScoutPage() {
             
             {/* Submission and reset form buttons */}
             <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-              <Button type="submit" variant="contained" size="large" disabled={loading || !major.trim() || (interests.length === 0 && !interestInput.trim())}
+              <Button type="submit" variant="contained" size="large" disabled={loading || !major.trim() || (interests.length === 0 && !interestInput.trim())} 
                 sx={{ px: 4, py: 1.2, borderRadius: 2, textTransform: 'none', fontWeight: 600, boxShadow: '0 4px 12px rgba(25, 118, 210, 0.25)'}}>
                 {loading ? <CircularProgress size={24} color="inherit" /> : 'Find Internships'}
               </Button>
@@ -165,7 +174,7 @@ export default function InternshipScoutPage() {
                 variant="outlined"
                 size="large"
                 onClick={handleReset}
-                disabled={ loading || (!major && !interestInput && interests.length === 0 && results.length === 0 && !hasSearched)}
+                disabled={loading || (!major && !searchLocation && !interestInput && interests.length === 0 && results.length === 0 && !hasSearched)}                
                 startIcon={<RestartAltRoundedIcon />}
                 sx={{ px: 3, py: 1.2, borderRadius: 2, textTransform: 'none', fontWeight: 600, color: '#526071', borderColor: '#cbd5e1'}}>
                 Reset Form

@@ -58,7 +58,7 @@ def generate_jobs(major, interests):
     return jobs
 
 # Get internship postings from SerpAPI using the job titles from the first AI prompt.
-def fetch_internships(job_titles):
+def fetch_internships(job_titles, location=""):
     serpapi_key = os.getenv("SERPAPI_API_KEY")
     if not serpapi_key:
         raise RuntimeError("SERPAPI_API_KEY is missing from .env.")
@@ -67,14 +67,19 @@ def fetch_internships(job_titles):
     seen_jobs = set()
 
     for job_title in job_titles:
+        search_params = {
+            "engine": "google_jobs",
+            "q": job_title,
+            "api_key": serpapi_key,
+        }
+
+        if location:
+            search_params["location"] = location
+
         try:
             response = requests.get(
                 "https://serpapi.com/search.json",
-                params={
-                    "engine": "google_jobs",
-                    "q": job_title,
-                    "api_key": serpapi_key,
-                },
+                params =search_params,
                 timeout=60,
             )
         except requests.RequestException as e:
@@ -171,6 +176,7 @@ def internship_scout():
     data = request.get_json()
     major = data.get("major")
     interests = data.get("interests", [])
+    location = (data.get("location") or "").strip()
 
     if not major or not interests:
         return jsonify({"error": "Major and interests are required."}), 400
@@ -181,7 +187,7 @@ def internship_scout():
         internship_titles = generate_jobs(major, interests)
 
         # fetch the internships from SERP API based on the generated job titles
-        internship_listings = fetch_internships(internship_titles)
+        internship_listings = fetch_internships(internship_titles, location)
 
         # rank the generated internships
         print("\nTOP FIVE BEFORE RANKING:")
