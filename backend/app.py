@@ -19,7 +19,7 @@ client = OpenAI(
     api_key=api_key,
     base_url="https://ellm.nrp-nautilus.io/v1"
 )
-nrp_model = "gpt-oss"
+nrp_model = "qwen3"
 
 #function to clean the raw JSON input
 def clean_json(raw_json):
@@ -89,8 +89,9 @@ def fetch_internships(job_titles, location=""):
 
         if response.status_code != 200:
             raise RuntimeError(
-                f"SerpAPI search failed with status {response.status_code}."
-            )
+                    f"SerpAPI search failed with status {response.status_code}: "
+                    f"{response.json().get('error', 'No details returned')}"     
+                      )
 
         search_data = response.json()
         print("SEARCH TERM:", job_title)
